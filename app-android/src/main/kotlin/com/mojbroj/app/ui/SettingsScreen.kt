@@ -43,6 +43,8 @@ internal fun SettingsScreen(
     onRoundDurationChange: (Int) -> Unit,
     difficultyMode: DifficultyMode,
     onDifficultyChange: (DifficultyMode) -> Unit,
+    solvableOnly: Boolean,
+    onSolvableOnlyChange: (Boolean) -> Unit,
     stats: PlayerStats,
     onBack: () -> Unit,
     onRules: () -> Unit
@@ -101,6 +103,24 @@ internal fun SettingsScreen(
                         options = listOf("Standard", "Dečiji"),
                         selectedIndex = if (difficultyMode == DifficultyMode.STANDARD) 0 else 1,
                         onSelect = { onDifficultyChange(if (it == 0) DifficultyMode.STANDARD else DifficultyMode.KIDS) },
+                        compact = true
+                    )
+                }
+            }
+
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 16) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Samo rešive runde", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+                    SegmentedRow(
+                        options = listOf("Ne", "Da"),
+                        selectedIndex = if (solvableOnly) 1 else 0,
+                        onSelect = { onSolvableOnlyChange(it == 1) },
                         compact = true
                     )
                 }

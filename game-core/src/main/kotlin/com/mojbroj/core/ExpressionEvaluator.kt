@@ -1,6 +1,7 @@
 package com.mojbroj.core
 
 import com.mojbroj.core.model.EvaluatedExpression
+import com.mojbroj.core.model.SolutionStep
 
 class ExpressionEvaluator {
     fun evaluate(expression: String): Result<EvaluatedExpression> {
@@ -10,6 +11,22 @@ class ExpressionEvaluator {
             val result = evaluatePostfix(postfix)
             EvaluatedExpression(expression = expression, result = result, tokens = tokens)
         }
+    }
+
+    /** First operation evaluation performs (an innermost operation on two given numbers), or null if the expression has no operator or is invalid. */
+    fun firstStep(expression: String): SolutionStep? {
+        val postfix = runCatching { toPostfix(tokenize(expression)) }.getOrNull() ?: return null
+        if (runCatching { evaluatePostfix(postfix) }.isFailure) return null
+        // In a valid postfix expression the first operator always follows its two literal operands.
+        val opIndex = postfix.indexOfFirst { it.toIntOrNull() == null }
+        if (opIndex < 2) return null
+        val step = postfix.subList(opIndex - 2, opIndex + 1)
+        return SolutionStep(
+            left = step[0].toInt(),
+            op = step[2].single(),
+            right = step[1].toInt(),
+            result = evaluatePostfix(step)
+        )
     }
 
     private fun tokenize(expression: String): List<String> {

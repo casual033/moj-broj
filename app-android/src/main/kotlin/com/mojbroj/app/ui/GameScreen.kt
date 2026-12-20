@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +45,7 @@ internal fun GameScreen(
     onNumber: (Int) -> Unit,
     onBackspace: () -> Unit,
     onSubmit: () -> Unit,
+    onHint: () -> Unit,
     onExitGame: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -126,6 +129,15 @@ internal fun GameScreen(
                     Text(it, color = cs.error, style = MaterialTheme.typography.bodyMedium)
                 }
 
+                if (state.hintUsed) {
+                    val hint = state.hint
+                    if (hint != null) {
+                        Text(styledExpression("Savet: ${hint.left}${hint.op}${hint.right}=${hint.result}"), style = MojBrojType.bodyMd)
+                    } else {
+                        Text("Savet: tražim…", style = MojBrojType.bodyMd, color = cs.onSurfaceVariant)
+                    }
+                }
+
                 // Number board
                 NumberBoard(numbers = round.numbers, usedIndices = state.usedTileIndices, onNumber = onNumber)
                 Spacer(Modifier.height(4.dp))
@@ -155,7 +167,10 @@ internal fun GameScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OperatorTile("(", "(", onToken, Modifier.weight(1f), neutral = true)
                     OperatorTile(")", ")", onToken, Modifier.weight(1f), neutral = true)
-                    ClearTile(onBackspace, Modifier.weight(2f))
+                    if (!state.isDailyRound) {
+                        HintTile(enabled = state.canHint, onClick = onHint, modifier = Modifier.weight(1f))
+                    }
+                    ClearTile(onBackspace, Modifier.weight(if (state.isDailyRound) 2f else 1f))
                 }
                 PrimaryButton(
                     text = "POTVRDI",
@@ -243,6 +258,25 @@ private fun RowScope.OperatorTile(
         contentAlignment = Alignment.Center
     ) {
         Text(label, style = MojBrojType.operatorTile, color = contentColor)
+    }
+}
+
+@Composable
+private fun RowScope.HintTile(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(cs.surfaceContainerHighest)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Filled.Lightbulb,
+            contentDescription = "Savet",
+            tint = if (enabled) cs.tertiary else cs.onSurfaceVariant.copy(alpha = 0.3f)
+        )
     }
 }
 

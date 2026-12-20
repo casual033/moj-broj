@@ -17,7 +17,8 @@ Mobilna igra inspirisana igrom "Moj broj", napravljena kao Kotlin/Jetpack Compos
 ## Pravila igre
 
 ### Standard
-- Brojevi: `4 mala (1-9) + 1 srednji (10/15/20) + 1 veliki (25/50/75/100)`
+- Brojevi (pravila iz Slagalice): `4 mala (1-9) + 1 srednji (10/15/20) + 1 veliki (25/50/75/100)`
+- Opciono: samo rešive runde (Podešavanja) i savet (prvi korak najboljeg rešenja; ne važi u dnevnom izazovu i prekida niz tačnih rešenja)
 - Cilj: `100-999`
 
 ### Za decu

@@ -27,6 +27,8 @@ fun MojBrojApp(viewModel: MojBrojViewModel) {
                 onRoundDurationChange = viewModel::updateRoundDuration,
                 difficultyMode = state.difficultyMode,
                 onDifficultyChange = viewModel::updateDifficultyMode,
+                solvableOnly = state.solvableOnly,
+                onSolvableOnlyChange = viewModel::updateSolvableOnly,
                 stats = state.stats,
                 onBack = viewModel::openHome,
                 onRules = viewModel::openRules
@@ -37,6 +39,7 @@ fun MojBrojApp(viewModel: MojBrojViewModel) {
                 onNumber = viewModel::appendNumber,
                 onBackspace = viewModel::removeLastToken,
                 onSubmit = viewModel::submit,
+                onHint = viewModel::showHint,
                 onExitGame = viewModel::exitCurrentGame
             )
             AppScreen.RESULT -> ResultScreen(state = state, onPlayAgain = viewModel::playAgain)

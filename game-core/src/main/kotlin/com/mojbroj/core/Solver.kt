@@ -7,8 +7,6 @@ import kotlin.math.abs
 class Solver(
     private val maxDurationMs: Long = 1200L
 ) {
-    private data class Node(val value: Int, val expression: Expr)
-
     private sealed interface Expr {
         fun precedence(): Int
         fun render(): String
@@ -57,57 +55,61 @@ class Solver(
             }
         }
 
-        fun search(nodes: List<Node>) {
-            if (System.nanoTime() > deadline || best.distance == 0) return
-            if (nodes.isEmpty()) return
+        // Working set lives in two arrays; a merged pair is written into slot i and slot j takes the last item.
+        val values = round.numbers.toIntArray()
+        val exprs = Array<Expr>(values.size) { ValueExpr(values[it]) }
 
-            if (nodes.size == 1) {
-                updateBest(nodes[0].value, nodes[0].expression)
-                return
-            }
+        fun sameNode(x: Int, y: Int) = values[x] == values[y] && exprs[x] == exprs[y]
 
-            for (i in nodes.indices) {
-                for (j in i + 1 until nodes.size) {
-                    val a = nodes[i]
-                    val b = nodes[j]
+        // Pairs made of nodes identical to an earlier pair produce the same subtrees, so skip them.
+        fun isDuplicatePair(i: Int, j: Int): Boolean =
+            (0 until i).any { sameNode(it, i) } || (0 until j).any { it != i && sameNode(it, j) }
 
-                    val rest = nodes.filterIndexed { idx, _ -> idx != i && idx != j }.toMutableList()
-                    val candidates = buildCandidates(a, b)
-                    for (candidate in candidates) {
-                        updateBest(candidate.value, candidate.expression)
-                        rest.add(candidate)
-                        search(rest)
-                        rest.removeLast()
-                        if (System.nanoTime() > deadline || best.distance == 0) return
+        fun shouldStop() = best.distance == 0 || System.nanoTime() > deadline
+
+        fun search(size: Int) {
+            if (shouldStop()) return
+            for (i in 0 until size) {
+                for (j in i + 1 until size) {
+                    if (isDuplicatePair(i, j)) continue
+                    val a = values[i]
+                    val b = values[j]
+                    val ea = exprs[i]
+                    val eb = exprs[j]
+                    values[j] = values[size - 1]
+                    exprs[j] = exprs[size - 1]
+
+                    fun tryCandidate(value: Int, op: Char, left: Expr, right: Expr) {
+                        if (best.distance == 0) return
+                        // Most candidates sit on the last level and never win, so build the node lazily.
+                        val canWin = abs(round.target - value) <= best.distance
+                        if (!canWin && size == 2) return
+                        val expression = BinaryExpr(op, left, right)
+                        if (canWin) updateBest(value, expression)
+                        values[i] = value
+                        exprs[i] = expression
+                        if (size > 2) search(size - 1)
                     }
+
+                    // Trivial results (x*1, x/1, a-b == 0, a-b == b, a/b == b) are skipped: an expression
+                    // without them gives the same value and renders shorter.
+                    tryCandidate(a + b, '+', ea, eb)
+                    if (a != 1 && b != 1) tryCandidate(a * b, '*', ea, eb)
+                    if (a > b && a - b != b) tryCandidate(a - b, '-', ea, eb)
+                    if (b > a && b - a != a) tryCandidate(b - a, '-', eb, ea)
+                    if (b > 1 && a % b == 0 && a / b != b) tryCandidate(a / b, '/', ea, eb)
+                    if (b > a && a > 1 && b % a == 0 && b / a != a) tryCandidate(b / a, '/', eb, ea)
+
+                    values[i] = a
+                    values[j] = b
+                    exprs[i] = ea
+                    exprs[j] = eb
+                    if (shouldStop()) return
                 }
             }
         }
 
-        val initialNodes = round.numbers.map { Node(it, ValueExpr(it)) }
-        search(initialNodes)
+        search(values.size)
         return best
-    }
-
-    private fun buildCandidates(a: Node, b: Node): List<Node> {
-        val out = mutableListOf<Node>()
-
-        out += Node(a.value + b.value, BinaryExpr('+', a.expression, b.expression))
-        out += Node(a.value * b.value, BinaryExpr('*', a.expression, b.expression))
-
-        if (a.value >= b.value) {
-            out += Node(a.value - b.value, BinaryExpr('-', a.expression, b.expression))
-        }
-        if (b.value >= a.value) {
-            out += Node(b.value - a.value, BinaryExpr('-', b.expression, a.expression))
-        }
-        if (b.value != 0 && a.value % b.value == 0) {
-            out += Node(a.value / b.value, BinaryExpr('/', a.expression, b.expression))
-        }
-        if (a.value != 0 && b.value % a.value == 0) {
-            out += Node(b.value / a.value, BinaryExpr('/', b.expression, a.expression))
-        }
-
-        return out
     }
 }
