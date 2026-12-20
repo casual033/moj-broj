@@ -8,10 +8,21 @@ and this project follows semantic versioning where practical.
 ## [Unreleased]
 
 ### Changed
+- Spec now matches the game's Slagalica rules (4 small + 1 medium + 1 large), which stay fixed.
 - Target Android 15 (API 35) and compile against SDK 35 for Google Play submission.
+- Solver is ~75x faster on average and finishes well within its time budget, so its answer no longer depends on device speed.
 
 ### Added
 - Store assets in `store-assets/` (512 icon, 1024x500 feature graphic, privacy policy, listing copy).
+- Settings (round duration, mode, solvable-only) are saved between launches.
+- "Solvable rounds only" setting.
+- Hint button: reveals the first step of the best solution once per round; not available in the daily challenge, and a hinted solve does not extend the exact-solution streak.
+- JVM unit tests for the ViewModel and repositories; GitHub Actions CI running unit tests and a debug build.
+
+### Fixed
+- Tapping two number tiles in a row joined them into one number (2 then 5 read as 25).
+- Leaving the daily challenge early (or killing the app) allowed replaying it; the attempt now counts from the start.
+- Daily result finished after midnight was recorded under the next day.
 
 ## [1.2.0] - 2026-06-13
 

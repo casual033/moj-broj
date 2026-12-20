@@ -1,6 +1,8 @@
 package com.mojbroj.app.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -9,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlin.math.max
 
-private val Context.dataStore by preferencesDataStore(name = "moj_broj_stats")
+internal val Context.dataStore by preferencesDataStore(name = "moj_broj_stats")
 
 data class PlayerStats(
     val totalGames: Int = 0,
@@ -21,7 +23,7 @@ data class PlayerStats(
     val avgSolveTimeSec: Float = 0f
 )
 
-class StatsRepository(private val context: Context) {
+class StatsRepository(private val dataStore: DataStore<Preferences>) {
     private object Keys {
         val totalGames = intPreferencesKey("total_games")
         val validGames = intPreferencesKey("valid_games")
@@ -32,7 +34,7 @@ class StatsRepository(private val context: Context) {
         val avgSolveTimeSec = floatPreferencesKey("avg_solve_time_sec")
     }
 
-    val stats: Flow<PlayerStats> = context.dataStore.data.map { prefs ->
+    val stats: Flow<PlayerStats> = dataStore.data.map { prefs ->
         PlayerStats(
             totalGames = prefs[Keys.totalGames] ?: 0,
             validGames = prefs[Keys.validGames] ?: 0,
@@ -44,8 +46,8 @@ class StatsRepository(private val context: Context) {
         )
     }
 
-    suspend fun recordGame(distance: Int, isExact: Boolean, isValid: Boolean, solveTimeSec: Int) {
-        context.dataStore.edit { prefs ->
+    suspend fun recordGame(distance: Int, isExact: Boolean, isValid: Boolean, solveTimeSec: Int, usedHint: Boolean = false) {
+        dataStore.edit { prefs ->
             val totalGames = prefs[Keys.totalGames] ?: 0
             val validGames = prefs[Keys.validGames] ?: 0
             val exactSolutions = prefs[Keys.exactSolutions] ?: 0
@@ -69,7 +71,8 @@ class StatsRepository(private val context: Context) {
                 prefs[Keys.exactSolutions] = exactSolutions + 1
             }
 
-            val newCurrentStreak = if (isExact) currentStreak + 1 else 0
+            // A hinted solve still counts as exact, but the streak is for unaided solves.
+            val newCurrentStreak = if (isExact && !usedHint) currentStreak + 1 else 0
             prefs[Keys.currentStreak] = newCurrentStreak
             prefs[Keys.bestStreak] = max(bestStreak, newCurrentStreak)
         }

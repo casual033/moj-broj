@@ -6,17 +6,25 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.mojbroj.app.data.DailyChallengeRepository
 import com.mojbroj.app.data.DailyChallengeState
+import com.mojbroj.app.data.GameSettings
 import com.mojbroj.app.data.PlayerStats
+import com.mojbroj.app.data.SettingsRepository
 import com.mojbroj.app.data.StatsRepository
 import com.mojbroj.app.data.currentEpochDay
+import com.mojbroj.app.data.dailyDataStore
+import com.mojbroj.app.data.dataStore
+import com.mojbroj.app.data.settingsDataStore
 import com.mojbroj.core.DifficultyMode
+import com.mojbroj.core.ExpressionEvaluator
 import com.mojbroj.core.GameRoundGenerator
 import com.mojbroj.core.SolutionEvaluator
 import com.mojbroj.core.Solver
 import com.mojbroj.core.model.EvaluationStatus
 import com.mojbroj.core.model.GameRound
+import com.mojbroj.core.model.SolutionStep
 import com.mojbroj.core.model.SolverResult
 import com.mojbroj.core.model.SubmittedSolution
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,10 +61,14 @@ data class UiState(
     val currentRound: GameRound? = null,
     val expressionTokens: List<String> = emptyList(),
     val usedTileIndices: List<Int> = emptyList(),
-    val roundDurationSec: Int = 90,
-    val timerSec: Int = 90,
+    val roundDurationSec: Int = GameSettings.DEFAULT_ROUND_DURATION_SEC,
+    val timerSec: Int = GameSettings.DEFAULT_ROUND_DURATION_SEC,
     val elapsedSec: Int = 0,
     val difficultyMode: DifficultyMode = DifficultyMode.STANDARD,
+    val solvableOnly: Boolean = false,
+    /** Set once the player asks for a hint this round; [hint] stays null if the best solution is a single number. */
+    val hintUsed: Boolean = false,
+    val hint: SolutionStep? = null,
     val isDailyRound: Boolean = false,
     val submitted: SubmittedSolution? = null,
     val solverResult: SolverResult? = null,
@@ -70,12 +83,19 @@ data class UiState(
 
     /** True while the solver is computing the best solution off the main thread. */
     val isEvaluating: Boolean get() = phase == RoundPhase.SUBMITTED || phase == RoundPhase.TIME_UP
+
+    /** Hints would make the shared daily challenge trivial, so they're off there. */
+    val canHint: Boolean get() = phase == RoundPhase.IN_PROGRESS && !isDailyRound && !hintUsed
+
+    val settings: GameSettings get() = GameSettings(roundDurationSec, difficultyMode, solvableOnly)
 }
 
 class MojBrojViewModel(
     private val statsRepository: StatsRepository,
     private val dailyRepository: DailyChallengeRepository,
+    private val settingsRepository: SettingsRepository,
     private val roundGenerator: GameRoundGenerator = GameRoundGenerator(),
+    private val expressionEvaluator: ExpressionEvaluator = ExpressionEvaluator(),
     private val solutionEvaluator: SolutionEvaluator = SolutionEvaluator(),
     private val solver: Solver = Solver(maxDurationMs = 1800L)
 ) : ViewModel() {
@@ -86,6 +106,8 @@ class MojBrojViewModel(
     // Solving starts as soon as the round begins, so the result is usually
     // ready by the time the player submits.
     private var solverDeferred: Deferred<SolverResult>? = null
+    private var dailyEpochDay = -1L
+    private var settingsChangedLocally = false
 
     init {
         viewModelScope.launch {
@@ -96,6 +118,20 @@ class MojBrojViewModel(
         viewModelScope.launch {
             dailyRepository.state.collect { daily ->
                 _uiState.update { it.copy(daily = daily) }
+            }
+        }
+        // Loaded once: afterwards the UI state is the source of truth and writes go through to disk,
+        // so a late emission of an older snapshot can't undo a newer change.
+        viewModelScope.launch {
+            settingsRepository.settings.first().let { settings ->
+                if (settingsChangedLocally) return@let
+                _uiState.update {
+                    it.copy(
+                        roundDurationSec = settings.roundDurationSec,
+                        difficultyMode = settings.difficultyMode,
+                        solvableOnly = settings.solvableOnly
+                    )
+                }
             }
         }
     }
@@ -113,23 +149,68 @@ class MojBrojViewModel(
     }
 
     fun updateRoundDuration(value: Int) {
-        val normalized = value.coerceIn(30, 300)
-        _uiState.update { it.copy(roundDurationSec = normalized, timerSec = normalized) }
+        val normalized = value.coerceIn(GameSettings.ROUND_DURATION_RANGE)
+        updateSettings { it.copy(roundDurationSec = normalized, timerSec = normalized) }
     }
 
     fun updateDifficultyMode(mode: DifficultyMode) {
-        _uiState.update { it.copy(difficultyMode = mode) }
+        updateSettings { it.copy(difficultyMode = mode) }
+    }
+
+    fun updateSolvableOnly(enabled: Boolean) {
+        updateSettings { it.copy(solvableOnly = enabled) }
+    }
+
+    /** Updates the screen right away and persists in the background. */
+    private fun updateSettings(transform: (UiState) -> UiState) {
+        settingsChangedLocally = true
+        _uiState.update(transform)
+        val settings = _uiState.value.settings
+        viewModelScope.launch { settingsRepository.save(settings) }
     }
 
     fun startGame(mode: DifficultyMode) {
-        _uiState.update { it.copy(difficultyMode = mode) }
+        updateDifficultyMode(mode)
         startNewGame()
     }
 
     fun startNewGame() {
         val state = _uiState.value
-        val round = roundGenerator.createRound(state.difficultyMode)
-        beginRound(round, isDaily = false)
+        if (!state.solvableOnly) {
+            beginRound(roundGenerator.createRound(state.difficultyMode), isDaily = false)
+            return
+        }
+        viewModelScope.launch {
+            val (round, solution) = withContext(Dispatchers.Default) {
+                createSolvableRound(state.difficultyMode)
+            }
+            beginRound(round, isDaily = false, solution = solution)
+        }
+    }
+
+    private fun createSolvableRound(mode: DifficultyMode): Pair<GameRound, SolverResult> {
+        var last: Pair<GameRound, SolverResult>? = null
+        repeat(SOLVABLE_MAX_ATTEMPTS) {
+            val round = roundGenerator.createRound(mode)
+            val solution = solver.solve(round)
+            if (solution.distance == 0) return round to solution
+            last = round to solution
+        }
+        // shortcut: after SOLVABLE_MAX_ATTEMPTS misses the last round is played as is; ~2.4% of rounds miss, so practically never.
+        return last!!
+    }
+
+    fun showHint() {
+        val state = _uiState.value
+        if (!state.canHint) return
+        val deferred = solverDeferred ?: return
+        _uiState.update { it.copy(hintUsed = true) }
+        viewModelScope.launch {
+            val step = expressionEvaluator.firstStep(deferred.await().expression)
+            _uiState.update {
+                if (it.phase == RoundPhase.IN_PROGRESS && it.currentRound === state.currentRound) it.copy(hint = step) else it
+            }
+        }
     }
 
     fun startDailyChallenge() {
@@ -137,12 +218,22 @@ class MojBrojViewModel(
         if (_uiState.value.daily.playedToday(todayEpochDay)) return
         val round = GameRoundGenerator(Random(todayEpochDay)).createRound(DifficultyMode.STANDARD)
         _uiState.update { it.copy(difficultyMode = DifficultyMode.STANDARD) }
+        dailyEpochDay = todayEpochDay
         beginRound(round, isDaily = true)
+        // Mark the attempt as used up front, so leaving or killing the app mid-round can't buy a retry.
+        viewModelScope.launch {
+            dailyRepository.recordResult(epochDay = todayEpochDay, distance = -1, isExact = false)
+        }
     }
 
-    private fun beginRound(round: GameRound, isDaily: Boolean) {
+    private fun beginRound(round: GameRound, isDaily: Boolean, solution: SolverResult? = null) {
         timerJob?.cancel()
-        solverDeferred = viewModelScope.async(Dispatchers.Default) { solver.solve(round) }
+        solverDeferred?.cancel()
+        solverDeferred = if (solution != null) {
+            CompletableDeferred(solution)
+        } else {
+            viewModelScope.async(Dispatchers.Default) { solver.solve(round) }
+        }
         val state = _uiState.value
         _uiState.update {
             it.copy(
@@ -154,6 +245,8 @@ class MojBrojViewModel(
                 timerSec = if (isDaily) DAILY_ROUND_DURATION_SEC else state.roundDurationSec,
                 elapsedSec = 0,
                 isDailyRound = isDaily,
+                hintUsed = false,
+                hint = null,
                 submitted = null,
                 solverResult = null,
                 validationError = null
@@ -174,6 +267,9 @@ class MojBrojViewModel(
         val round = state.currentRound ?: return
         val number = round.numbers.getOrNull(tileIndex) ?: return
         if (tileIndex in state.usedTileIndices) return
+        // Two numbers in a row would be read as one multi-digit number (2 then 5 -> 25).
+        val last = state.expressionTokens.lastOrNull()
+        if (last != null && (last.toIntOrNull() != null || last == ")")) return
         _uiState.update {
             it.copy(
                 expressionTokens = it.expressionTokens + number.toString(),
@@ -207,6 +303,8 @@ class MojBrojViewModel(
 
     fun exitCurrentGame() {
         timerJob?.cancel()
+        solverDeferred?.cancel()
+        solverDeferred = null
         _uiState.update {
             it.copy(
                 screen = AppScreen.HOME,
@@ -217,6 +315,8 @@ class MojBrojViewModel(
                 timerSec = it.roundDurationSec,
                 elapsedSec = 0,
                 isDailyRound = false,
+                hintUsed = false,
+                hint = null,
                 submitted = null,
                 solverResult = null,
                 validationError = null
@@ -265,11 +365,12 @@ class MojBrojViewModel(
                 distance = if (submitted.isValid) submitted.distance else 0,
                 isExact = isExact,
                 isValid = submitted.isValid,
+                usedHint = state.hintUsed,
                 solveTimeSec = _uiState.value.elapsedSec
             )
             if (state.isDailyRound) {
                 dailyRepository.recordResult(
-                    epochDay = currentEpochDay(),
+                    epochDay = dailyEpochDay,
                     distance = if (submitted.isValid) submitted.distance else -1,
                     isExact = isExact
                 )
@@ -289,6 +390,7 @@ class MojBrojViewModel(
 
     companion object {
         const val DAILY_ROUND_DURATION_SEC = 90
+        private const val SOLVABLE_MAX_ATTEMPTS = 50
     }
 }
 
@@ -296,8 +398,9 @@ class MojBrojViewModelFactory(private val context: Context) : ViewModelProvider.
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return MojBrojViewModel(
-            statsRepository = StatsRepository(context),
-            dailyRepository = DailyChallengeRepository(context)
+            statsRepository = StatsRepository(context.dataStore),
+            dailyRepository = DailyChallengeRepository(context.dailyDataStore),
+            settingsRepository = SettingsRepository(context.settingsDataStore)
         ) as T
     }
 }

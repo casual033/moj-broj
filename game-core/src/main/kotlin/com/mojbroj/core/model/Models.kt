@@ -30,3 +30,5 @@ data class EvaluatedExpression(
     val result: Int,
     val tokens: List<String>
 )
+
+data class SolutionStep(val left: Int, val op: Char, val right: Int, val result: Int)

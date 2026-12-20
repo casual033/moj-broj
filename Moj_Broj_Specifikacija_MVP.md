@@ -14,7 +14,7 @@ Glavni cilj MVP-a:
 
 MVP scope (obavezno):
 - offline single-player
-- jedna partija = jedan target + 6 brojeva + 60s tajmer
+- jedna partija = jedan target + 6 brojeva + 90s tajmer (podesivo)
 - ručni unos izraza preko UI dugmadi
 - validacija izraza po pravilima igre
 - prikaz korisničkog i najboljeg (solver) rezultata
@@ -39,7 +39,7 @@ Van scope-a za MVP:
 - 6 ponuđenih brojeva
 - dugmad za + - * / ( )
 - prikaz izraza
-- tajmer (npr. 60 sekundi)
+- tajmer (podrazumevano 90 sekundi)
 - dugme "Proveri"
 
 ### 3. Rezultat
@@ -54,9 +54,10 @@ Van scope-a za MVP:
 
 ## 3. Pravila igre
 
-Brojevi:
-- mali brojevi: 1–9
-- veliki brojevi: 25, 50, 75, 100
+Brojevi (pravila iz Slagalice):
+- 4 mala broja: 1–9
+- 1 srednji broj: 10, 15 ili 20
+- 1 veliki broj: 25, 50, 75 ili 100
 - ukupno 6 brojeva
 - ciljni broj: 100–999
 
@@ -73,8 +74,7 @@ Validacija:
 - rezultat može biti tačan ili najbliži
 
 Napomena za MVP:
-- korisnik bira koliko velikih brojeva želi (0-4), ostalo su mali brojevi
-- ako korisnik ne bira, default je 2 velika + 4 mala
+- raspodela brojeva je fiksna (kao u Slagalici) i ne podešava se
 
 ### Tok jedne partije (state machine)
 1. `Idle` (čekanje na "Nova igra")
@@ -226,7 +226,7 @@ Ekrani:
 
 Definition of Done:
 - kompletan game flow radi bez rušenja
-- konfiguracija broja velikih brojeva dostupna iz `SettingsScreen`
+- trajanje runde i podrazumevani mod dostupni iz `SettingsScreen`
 - prikaz validacionih grešaka je jasan i čitljiv korisniku
 
 ---
@@ -314,8 +314,8 @@ Manual smoke checklist:
 ## 10. Definisane odluke (da nema blokera)
 
 Ako nešto nije eksplicitno zadato, za MVP važi:
-- trajanje partije: 60 sekundi
-- default raspodela brojeva: 2 velika + 4 mala
+- trajanje partije: 90 sekundi (podrazumevano)
+- raspodela brojeva: 4 mala + 1 srednji + 1 veliki (fiksno)
 - cilj je minimizacija apsolutne razlike od target-a
 - bez negativnih međurezultata i bez decimalnih rezultata
 - format unosa je infix izraz sa podrškom za zagrade

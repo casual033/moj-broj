@@ -2,6 +2,8 @@ package com.mojbroj.app.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -10,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.TimeZone
 
-private val Context.dailyDataStore by preferencesDataStore(name = "moj_broj_daily")
+internal val Context.dailyDataStore by preferencesDataStore(name = "moj_broj_daily")
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
@@ -30,7 +32,7 @@ data class DailyChallengeState(
         lastPlayedEpochDay == todayEpochDay
 }
 
-class DailyChallengeRepository(private val context: Context) {
+class DailyChallengeRepository(private val dataStore: DataStore<Preferences>) {
     private object Keys {
         val lastPlayedEpochDay = longPreferencesKey("daily_last_played_epoch_day")
         val lastDistance = intPreferencesKey("daily_last_distance")
@@ -38,7 +40,7 @@ class DailyChallengeRepository(private val context: Context) {
         val dailyStreak = intPreferencesKey("daily_streak")
     }
 
-    val state: Flow<DailyChallengeState> = context.dailyDataStore.data.map { prefs ->
+    val state: Flow<DailyChallengeState> = dataStore.data.map { prefs ->
         DailyChallengeState(
             lastPlayedEpochDay = prefs[Keys.lastPlayedEpochDay] ?: -1L,
             lastDistance = prefs[Keys.lastDistance] ?: -1,
@@ -48,17 +50,16 @@ class DailyChallengeRepository(private val context: Context) {
     }
 
     suspend fun recordResult(epochDay: Long, distance: Int, isExact: Boolean) {
-        context.dailyDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val lastPlayed = prefs[Keys.lastPlayedEpochDay] ?: -1L
-            if (lastPlayed == epochDay) return@edit
-
-            val streak = prefs[Keys.dailyStreak] ?: 0
-            val newStreak = if (epochDay == lastPlayed + 1) streak + 1 else 1
-
-            prefs[Keys.lastPlayedEpochDay] = epochDay
+            // The attempt is recorded when the round starts; finishing it only fills in the result.
+            if (lastPlayed != epochDay) {
+                val streak = prefs[Keys.dailyStreak] ?: 0
+                prefs[Keys.dailyStreak] = if (epochDay == lastPlayed + 1) streak + 1 else 1
+                prefs[Keys.lastPlayedEpochDay] = epochDay
+            }
             prefs[Keys.lastDistance] = distance
             prefs[Keys.lastExact] = isExact
-            prefs[Keys.dailyStreak] = newStreak
         }
     }
 }
